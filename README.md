@@ -1,117 +1,94 @@
-# Automated Log Triage & System Health Tool
+# Windows system health and event log triage
 
-A PowerShell-based Windows IT support and troubleshooting tool that performs automated system health checks, network diagnostics, and Windows Event Log triage.
+**Abdi Tadese Alemu** · Windows PowerShell 5.1 · IT support lab
 
-## Overview
+I built a PowerShell script to check a Windows PC when a user reports slow performance or a connection problem. It shows memory and disk use, checks each active network adapter and summarizes errors from the Windows System log.
 
-This project was built as a practical IT support automation project. It collects important Windows system information and performs several diagnostic checks from a single PowerShell script, helping identify common system and connectivity issues.
+On my laptop, ping and DNS both succeeded, but the script flagged **12 System log errors in 24 hours**. I grouped the events by source and ID, then checked the firewall settings because half of the errors came from Windows Firewall.
 
-## Features
+[PowerShell script](./src/SystemHealthTriage.ps1) · [Automated tests](./tests/Test-SystemHealthTriage.ps1) · [MIT license](./LICENSE)
 
-- Displays computer name, current user, and check time
+## Windows results · 30 December 2026
 
-- Checks total, used, and available RAM
+| Evidence | What I checked | Result |
+| --- | --- | --- |
+| [01 · Tests and local checks](./screenshots/01-Automated-Tests-and-Local-Health.png) | I ran the tests with simulated inputs, then checked the laptop with `-SkipNetworkTests`. | All 14 tests passed. The local run showed 38.03% RAM use and 74.29% disk use on C:. It skipped ping and DNS. |
+| [02 · Network checks](./screenshots/02-Network-Health-Check.png) | I ran the script again with network checks enabled. | Three interfaces were up, each with one preferred IPv4 address. `1.1.1.1` replied to ping and DNS returned an A record for `example.com`. |
+| [03 · System events and firewall](./screenshots/03-System-Events-and-Firewall.png) | I used separate PowerShell commands to group the errors and check the effective firewall profiles. | The 12 events fell into three groups. All three firewall profiles showed `Enabled = True`. |
 
-- Calculates memory usage and reports health status
+## Investigating the warning
 
-- Checks C: drive total, used, and free storage
+The script counts every matching error and displays the five newest. Both runs reported 12 errors over overlapping 24-hour periods. I used `Get-WinEvent` to review the full count and read the latest message in each group.
 
-- Calculates disk utilization and reports health status
+| Source | Event ID | Count | Latest message in the group |
+| --- | ---: | ---: | --- |
+| Windows Firewall with Advanced Security | 2042 | 6 | The firewall could not read configuration 18. Windows reported access denied. |
+| VBoxNetLwf | 12 | 3 | The driver reported an internal error. |
+| Microsoft-Windows-TPM-WMI | 1796 | 3 | The Secure Boot update for SBAT failed. |
 
-- Detects the active network adapter and IPv4 address
+I checked the Domain, Private and Public profiles with `Get-NetFirewallProfile`. Their current settings could not explain why the earlier reads failed. I left the three findings open and made no configuration changes.
 
-- Tests internet connectivity
+For a follow-up, I would compare event times with any reported symptoms, check whether the driver errors recur during a connection problem and look for the outcome of the next Secure Boot update attempt.
 
-- Tests DNS resolution
+<details>
+<summary>How to repeat the event and firewall checks</summary>
 
-- Reads recent Windows System Event Log errors
+Group System log errors from the last 24 hours and show the latest message in each group. The time window moves with each run, so the counts can change.
 
-- Displays Event IDs and provider names for troubleshooting
-
-- Uses HEALTHY, WARNING, CRITICAL, WORKING, FAILED, and CHECK PERMISSIONS statuses where appropriate
-
-## Technologies Used
-
-- PowerShell
-
-- Windows
-
-- Windows Event Logs
-
-- Git
-
-- GitHub
-
-- Visual Studio Code
-
-## Project Structure
-
-```text
-
-automated-log-triage-system-health/
-
-├── src/
-
-│   └── SystemHealthTriage.ps1
-
-├── LICENSE
-
-└── README.md
-
+```powershell
+$filter = @{
+    LogName   = 'System'
+    Level     = 2
+    StartTime = (Get-Date).AddHours(-24)
+}
+Get-WinEvent -FilterHashtable $filter |
+    Group-Object -Property ProviderName, Id |
+    Sort-Object -Property Count -Descending |
+    Format-List Count, Name, @{Label='LatestMessage'; Expression={$_.Group[0].Message}}
 ```
 
-## How to Run
+Check which firewall profiles are enabled.
 
-1. Clone or download this repository.
+```powershell
+Get-NetFirewallProfile -PolicyStore ActiveStore |
+    Select-Object -Property Name, Enabled
+```
 
-2. Open PowerShell in the project directory.
+</details>
 
-3. Run:
-hat performs automated system health checks, netwo
-Depending on the Windows security configuration, PowerShell execution permissions may need to be adjusted.
+## Run the tool
 
-## Example Checks
+Extract the project ZIP or clone the repository. Open Windows PowerShell 5.1 in the folder containing `src` and `tests`.
 
-The script performs checks in several areas:
-, and Windows Event
-- Total RAM
+**Local checks** read memory, the C: drive, network adapters and the System log. This mode skips both external probes.
 
-- Available RAM
+```powershell
+.\src\SystemHealthTriage.ps1 -SkipNetworkTests
+```
 
-- RAM utilization
+**Full checks** also send two pings to `1.1.1.1` and request an IPv4 record for `example.com`. Use this mode where those checks are permitted. A successful result only covers those two destinations.
 
-- Health status
-ndows IT support 
-- Total disk capacity
+```powershell
+.\src\SystemHealthTriage.ps1
+```
 
-- Used storage
+The script prints to the console and hides the computer name, username, adapter names and local IP addresses by default. Add `-ShowIdentifiers` for local troubleshooting. Review screenshots before sharing, especially if you include full event messages from the follow-up commands.
 
-- Free storage
+### How the script flags results
 
-- Disk utilization
+I chose these thresholds for the lab. They help decide what to investigate first.
 
-- Health status
-leshooting tool that perf
-- Active network adapter
+| Check | Warning | Critical |
+| --- | --- | --- |
+| RAM used | 75% to below 90% | 90% or more |
+| C: drive used | 80% to below 90% | 90% or more |
 
-- IPv4 address
+For the System log, the script counts level 2 errors over 24 hours. It reports `NO MATCHES` for zero, `REVIEW` for 1–10 and `WARNING` for more than 10. It reports access denial and other query failures separately.
 
-- Internet connectivity
+### Run the offline tests
 
-- DNS resolution
-d troubleshooting tool
-- Recent Windows System errors
+```powershell
+.\tests\Test-SystemHealthTriage.ps1
+```
 
-- Event ID
-
-- Provider name
-
-- Timestamp
-
-## Purpose
-
-The goal of this project is to demonstrate practical IT support skills including Windows troubleshooting, PowerShell scripting, system diagnostics, event-log analysis, and basic automation.
-
-## Author
-**ABDI TADESE ALEMU**
-Built as part of my hands-on IT support and automation portfolio.
+The tests use simulated Windows responses and stop at the first failure. A successful run prints 14 `PASS` lines. One test returns the Wi-Fi address first while listing Ethernet first. Matching addresses by interface index keeps each address with the right adapter. Other tests cover missing counters, empty event results, access denial and warning thresholds.

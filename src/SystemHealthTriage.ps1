@@ -1,299 +1,135 @@
-# ============================================================
+#Requires -Version 5.1
+<#
+.SYNOPSIS
+    Show a local Windows support snapshot and recent System log errors.
+.DESCRIPTION
+    Author: Abdi Tadese Alemu
+    The optional network probes send two pings to 1.1.1.1 and request an A
+    record for example.com. The script makes no configuration changes.
+.PARAMETER ShowIdentifiers
+    Include computer name, user name, adapter names and IPv4 addresses.
+.PARAMETER SkipNetworkTests
+    Skip the ping and DNS probes. Local adapter details are still checked.
+#>
+[CmdletBinding()]
+param(
+    [switch]$ShowIdentifiers,
+    [switch]$SkipNetworkTests
+)
 
-# Automated Log Triage & System Health Tool
+function Write-UsageSummary {
+    param($Label, $Total, $Free, $UnitsPerGiB, $WarningAt)
 
-# Author: Abdi Tadese Alemu
+    if ($null -eq $Total -or $null -eq $Free -or $Total -le 0 -or
+        $Free -lt 0 -or $Free -gt $Total) {
+        Write-Output "$Label | UNAVAILABLE | Invalid or missing counters"
+        return
+    }
 
-# Purpose: Perform basic Windows system health checks
+    $used = [double]$Total - [double]$Free
+    $percent = [math]::Round(100 * $used / $Total, 2)
+    $status = if ($percent -ge 90) { 'CRITICAL' }
+              elseif ($percent -ge $WarningAt) { 'WARNING' }
+              else { 'HEALTHY' }
 
-#          for IT support and troubleshooting.
-
-# ============================================================
-
-Clear-Host
-
-Write-Host "========================================="
-
-Write-Host "   WINDOWS SYSTEM HEALTH TRIAGE TOOL"
-
-Write-Host "========================================="
-
-Write-Host ""
-
-$ComputerName = $env:COMPUTERNAME
-
-$CurrentUser  = $env:USERNAME
-
-$CheckTime    = Get-Date
-
-Write-Host "Computer Name : $ComputerName"
-
-Write-Host "Current User  : $CurrentUser"
-
-Write-Host "Check Time    : $CheckTime"
-
-Write-Host ""
-
-Write-Host "System health check started successfully."
-
-# =========================
-
-# MEMORY HEALTH CHECK
-
-# =========================
-
-Write-Host ""
-
-Write-Host "----- MEMORY HEALTH -----"
-
-$OS = Get-CimInstance Win32_OperatingSystem
-
-$TotalRAM = [math]::Round($OS.TotalVisibleMemorySize / 1MB, 2)
-
-$FreeRAM = [math]::Round($OS.FreePhysicalMemory / 1MB, 2)
-
-$UsedRAM = [math]::Round($TotalRAM - $FreeRAM, 2)
-
-$MemoryUsage = [math]::Round(($UsedRAM / $TotalRAM) * 100, 2)
-
-Write-Host "Total RAM : $TotalRAM GB"
-
-Write-Host "Used RAM  : $UsedRAM GB"
-
-Write-Host "Free RAM  : $FreeRAM GB"
-
-Write-Host "RAM Usage : $MemoryUsage %"
-
-if ($MemoryUsage -ge 90) {
-
-    Write-Host "Status    : CRITICAL - High memory usage"
-
+    Write-Output ('{0} | {1} | {2}% used | {3:N2} GiB used, {4:N2} free, {5:N2} total' -f
+        $Label, $status, $percent, ($used / $UnitsPerGiB), ($Free / $UnitsPerGiB), ($Total / $UnitsPerGiB))
 }
 
-elseif ($MemoryUsage -ge 75) {
-
-    Write-Host "Status    : WARNING - Memory usage elevated"
-
+$checkTime = Get-Date
+Write-Output "Windows system health | $($checkTime.ToString('yyyy-MM-dd HH:mm:ss zzz'))"
+if ($ShowIdentifiers) {
+    Write-Output "Computer | $env:COMPUTERNAME"
+    Write-Output "User | $env:USERNAME"
 }
 
-else {
-
-    Write-Host "Status    : HEALTHY"
-
-}
-
-# =========================
-
-# DISK HEALTH CHECK
-
-# =========================
-
-Write-Host ""
-
-Write-Host "----- DISK HEALTH -----"
-
-$Disk = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='C:'"
-
-$TotalDisk = [math]::Round($Disk.Size / 1GB, 2)
-
-$FreeDisk = [math]::Round($Disk.FreeSpace / 1GB, 2)
-
-$UsedDisk = [math]::Round($TotalDisk - $FreeDisk, 2)
-
-$DiskUsage = [math]::Round(($UsedDisk / $TotalDisk) * 100, 2)
-
-Write-Host "C: Total : $TotalDisk GB"
-
-Write-Host "C: Used  : $UsedDisk GB"
-
-Write-Host "C: Free  : $FreeDisk GB"
-
-Write-Host "Disk Use : $DiskUsage %"
-
-if ($DiskUsage -ge 90) {
-
-    Write-Host "Status   : CRITICAL - Disk almost full"
-
-}
-
-elseif ($DiskUsage -ge 80) {
-
-    Write-Host "Status   : WARNING - Disk space running low"
-
-}
-
-else {
-
-    Write-Host "Status   : HEALTHY"
-}
-
-# =========================
-
-# NETWORK DIAGNOSTICS
-
-# =========================
-
-Write-Host ""
-
-Write-Host "----- NETWORK DIAGNOSTICS -----"
-
-$ActiveAdapter = Get-NetAdapter |
-
-    Where-Object { $_.Status -eq "Up" } |
-
-    Select-Object -First 1
-
-if ($ActiveAdapter) {
-
-    Write-Host "Active Adapter : $($ActiveAdapter.Name)"
-
-    Write-Host "Connection     : UP"
-
-}
-
-else {
-
-    Write-Host "Connection     : DOWN"
-
-}
-
-$IPv4 = Get-NetIPAddress -AddressFamily IPv4 |
-
-    Where-Object {
-
-        $_.IPAddress -notlike "127.*" -and
-
-        $_.PrefixOrigin -ne "WellKnown"
-
-    } |
-
-    Select-Object -First 1
-
-if ($IPv4) {
-
-    Write-Host "IPv4 Address   : $($IPv4.IPAddress)"
-
-}
-
-else {
-
-    Write-Host "IPv4 Address   : Not detected"
-
-}
-
-Write-Host ""
-
-Write-Host "Testing internet connectivity..."
-
-$InternetTest = Test-Connection -ComputerName "1.1.1.1" -Count 2 -Quiet
-
-if ($InternetTest) {
-
-    Write-Host "Internet       : REACHABLE"
-
-}
-
-else {
-
-    Write-Host "Internet       : UNREACHABLE"
-
-}
-
-Write-Host ""
-
-Write-Host "Testing DNS resolution..."
-
+# Windows reports physical memory in KiB and disk space in bytes.
 try {
-
-    $null = Resolve-DnsName "example.com" -ErrorAction Stop
-
-    Write-Host "DNS            : WORKING"
-
+    $os = Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop
+    Write-UsageSummary -Label 'RAM' -Total $os.TotalVisibleMemorySize -Free $os.FreePhysicalMemory -UnitsPerGiB 1048576 -WarningAt 75
+} catch {
+    Write-Output 'RAM | UNAVAILABLE | Could not read operating system counters'
 }
-
-catch {
-
-    Write-Host "DNS            : FAILED"
-}
-
-# =========================
-
-# WINDOWS EVENT LOG TRIAGE
-
-# =========================
-
-Write-Host ""
-
-Write-Host "----- WINDOWS EVENT LOG TRIAGE -----"
-
-$StartTime = (Get-Date).AddHours(-24)
-
 try {
-
-    $SystemErrors = Get-WinEvent -FilterHashtable @{
-
-        LogName   = "System"
-
-        Level     = 2
-
-        StartTime = $StartTime
-
-    } -ErrorAction Stop
-
-    $ErrorCount = @($SystemErrors).Count
-
-    Write-Host "Period          : Last 24 hours"
-
-    Write-Host "System Errors   : $ErrorCount"
-
-    if ($ErrorCount -eq 0) {
-
-        Write-Host "Status          : HEALTHY - No system errors detected"
-
-    }
-
-    elseif ($ErrorCount -le 10) {
-
-        Write-Host "Status          : REVIEW - Some system errors detected"
-
-    }
-
-    else {
-
-        Write-Host "Status          : WARNING - Multiple system errors detected"
-
-    }
-
-    Write-Host ""
-
-    Write-Host "Most Recent Errors:"
-
-    $SystemErrors |
-
-        Select-Object -First 5 TimeCreated, Id, ProviderName |
-
-        Format-Table -AutoSize
-
+    $disk = Get-CimInstance -ClassName Win32_LogicalDisk -Filter "DeviceID='C:'" -ErrorAction Stop
+    Write-UsageSummary -Label 'C:' -Total $disk.Size -Free $disk.FreeSpace -UnitsPerGiB 1GB -WarningAt 80
+} catch {
+    Write-Output 'C: | UNAVAILABLE | Could not read the volume'
 }
 
-catch {
-
-    Write-Host "Event Log       : Unable to read System log"
-
-    Write-Host "Status          : CHECK PERMISSIONS"
+# Match addresses by interface index, even if Windows returns them out of order.
+try {
+    $adapters = @(Get-NetAdapter -ErrorAction Stop | Where-Object { $_.Status -eq 'Up' })
+    if ($adapters.Count -eq 0) {
+        Write-Output 'Network | No adapters reported Up'
+    } else {
+        $addresses = @(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction Stop |
+            Where-Object { $_.AddressState -eq 'Preferred' -and $_.IPAddress -notlike '127.*' })
+        foreach ($adapter in $adapters) {
+            $index = $adapter.ifIndex
+            $ips = @($addresses | Where-Object { $_.InterfaceIndex -eq $index } |
+                Select-Object -ExpandProperty IPAddress)
+            $label = "Interface $index"
+            if ($ShowIdentifiers) { $label = $adapter.Name }
+            if ($ips.Count -eq 0) {
+                Write-Output "$label | UP | No preferred IPv4 address"
+            } elseif ($ShowIdentifiers) {
+                Write-Output "$label | UP | IPv4 $($ips -join ', ')"
+            } else {
+                Write-Output "$label | UP | Preferred IPv4 addresses $($ips.Count)"
+            }
+        }
+    }
+} catch {
+    Write-Output 'Network | UNAVAILABLE | Could not read adapter or IPv4 information'
 }
 
-Write-Host ""
+if ($SkipNetworkTests) {
+    Write-Output 'Ping and DNS | SKIPPED'
+} else {
+    try {
+        if (Test-Connection -ComputerName '1.1.1.1' -Count 2 -Quiet -ErrorAction Stop) {
+            Write-Output 'Ping 1.1.1.1 | REPLY'
+        } else {
+            Write-Output 'Ping 1.1.1.1 | NO REPLY'
+        }
+    } catch {
+        Write-Output 'Ping 1.1.1.1 | CHECK FAILED'
+    }
+    try {
+        $records = @(Resolve-DnsName -Name 'example.com' -Type A -DnsOnly -ErrorAction Stop |
+            Where-Object { $_.IPAddress })
+        if ($records.Count -gt 0) {
+            Write-Output 'DNS example.com | A RECORD FOUND'
+        } else {
+            Write-Output 'DNS example.com | NO A RECORD'
+        }
+    } catch {
+        Write-Output 'DNS example.com | LOOKUP FAILED'
+    }
+}
 
-Write-Host "============================================"
+# Get-WinEvent can report an empty result as a NoMatchingEventsFound error.
+$filter = @{ LogName = 'System'; Level = 2; StartTime = $checkTime.AddHours(-24); EndTime = $checkTime }
+try {
+    $events = @(Get-WinEvent -FilterHashtable $filter -ErrorAction Stop)
+} catch [System.UnauthorizedAccessException] {
+    Write-Output 'System log | ACCESS DENIED | Check log read permissions'
+    return
+} catch {
+    if (($_.FullyQualifiedErrorId -split ',')[0] -eq 'NoMatchingEventsFound') {
+        $events = @()
+    } else {
+        Write-Output 'System log | UNAVAILABLE | Query failed'
+        return
+    }
+}
 
-Write-Host "       SYSTEM HEALTH CHECK COMPLETE"
-
-Write-Host "============================================"
-
-Write-Host ""
-
-Write-Host "Review any WARNING, CRITICAL, or FAILED results above."
-
-Write-Host "Use Event IDs and Provider Names for further troubleshooting."
-Write-Host " "
+$status = if ($events.Count -eq 0) { 'NO MATCHES' }
+          elseif ($events.Count -le 10) { 'REVIEW' }
+          else { 'WARNING' }
+Write-Output "System log | $status | $($events.Count) errors in the last 24 hours"
+# The default Get-WinEvent order is newest first. Omit the full message text.
+foreach ($item in ($events | Select-Object -First 5)) {
+    Write-Output ('  {0:yyyy-MM-dd HH:mm:ss} | ID {1} | {2}' -f $item.TimeCreated, $item.Id, $item.ProviderName)
+}
